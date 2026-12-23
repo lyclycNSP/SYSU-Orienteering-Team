@@ -3,3 +3,4 @@ _site/
 output/
 .playwright-cli/
 PROGRESS.md
+tests/__pycache__/

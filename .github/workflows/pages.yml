@@ -24,7 +24,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run build
+      - run: npm run build -- --pages
+      - run: node scripts/build-metrics.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
@@ -38,3 +39,8 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+      - uses: actions/checkout@v4
+      - name: Check published pages and links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: python3 tests/check_published.py

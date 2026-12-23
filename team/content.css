@@ -24,11 +24,6 @@
 .card[hidden], [hidden] { display: none !important; }
 .art.culture { background: #eee5cf; color: #8d6b3b; }
 .art.notices { background: #dbe8e7; color: #356a61; }
-@media(max-width:800px) {
-  .menu-toggle { display: block; padding: 10px; border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 5px; }
-  .top .nav { display: none; width: 100%; flex-direction: column; align-items: stretch; }
-  .top .nav.is-open { display: flex; }
-}
 .attachment-download { display:inline-block; margin:4px 8px; padding:2px 9px; border:1px solid #cad7ca; border-radius:5px; font-size:.85em; white-space:nowrap; }
 
 .article-lock { padding:24px; border:1px solid #cad7ca; border-radius:12px; margin:24px 0; }
@@ -36,3 +31,69 @@
 .article-unlock input,.article-unlock button { font:inherit; padding:10px 14px; border:1px solid #cad7ca; border-radius:6px; max-width:100%; }
 .article-unlock button { background:#173f35; color:white; cursor:pointer; }
 .article-unlock [role=status] { min-height:1.5em; }
+
+:root { --muted: #526a5e; }
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; margin-top: 26px; }
+.hero-actions .button { margin: 0; }
+.about-link { font-size: 14px; color: white; padding: 10px 0; }
+.about-link:hover { color: var(--lime); }
+.card:focus-within { outline: 3px solid #b56127; outline-offset: 3px; }
+.card-body, .reading { overflow-wrap: anywhere; }
+.reading h1, .reading h2, .card h3 { text-wrap: balance; }
+.team-footer { margin-top: 42px; background: var(--ink); color: #dbe7db; padding: 36px 0; font-size: 14px; }
+.team-footer .footer-inner { display: grid; grid-template-columns: 2fr repeat(3, 1fr); gap: 26px; }
+.team-footer strong { display: block; color: white; margin-bottom: 6px; }
+.team-footer div:first-child > strong { font-size: 18px; }
+.team-footer a { display: block; width: fit-content; padding: 4px 0; }
+.team-footer a:hover { color: var(--lime); text-decoration: underline; }
+.team-footer p { margin: 0; font-size: 13px; }
+@media (max-width: 860px) {
+  .top { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding-block: 14px; }
+  .team-logo { width: 46px; height: 46px; }
+  .brand { gap: 9px; }
+  .brand small { font-size: 9px; }
+  .menu-toggle { display: block; min-height: 44px; padding: 8px 12px; border: 1px solid #bdcdbc; background: transparent; color: inherit; border-radius: 6px; }
+  .top .nav { display: none; grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .top .nav.is-open { display: grid; }
+  .nav a { padding: 10px 4px; border-top: 1px solid var(--line); min-height: 46px; }
+  .nav [aria-current=page] { border-bottom: none; font-weight: bold; }
+  .team-footer .footer-inner { grid-template-columns: 1fr 1fr; gap: 22px 12px; }
+  .team-footer a { padding-block: 8px; }
+}
+@media (max-width: 760px) {
+  .wrap { padding-inline: 16px; }
+  .hero { min-height: 0; }
+  .hero-copy { padding: 24px; }
+  .hero h1 { margin: 12px 0; font-size: clamp(24px, 7.3vw, 34px); }
+  .hero p { margin: 0; max-width: none; line-height: 1.7; }
+  .hero-actions { margin-top: 18px; gap: 16px; }
+  .hero-actions .button { padding-inline: 16px; }
+  .map { height: clamp(136px, 42vw, 224px); object-position: 50% 47%; }
+  .portals { margin-top: 18px; }
+  .portal, .portal:first-child { padding: 10px 2px; }
+  .portal p { margin: 0; }
+  .section-head { flex-direction: row; align-items: end; margin: 28px 0 12px; }
+  .section-head h2 { margin: 0; font-size: 24px; }
+  .search-box { margin: 12px 0; }
+  .search-box input { padding: 9px 12px; }
+  .filters { gap: 6px; margin-bottom: 16px; }
+  .filters button { min-height: 44px; padding: 6px 12px; font-size: 14px; }
+  .grid { gap: 16px; }
+  .card-body { padding: 18px; }
+  .card h3 { margin: 6px 0; font-size: 19px; }
+  .card-foot { margin-top: 12px; padding-top: 12px; }
+  .crumb { margin: 10px 0 18px; }
+  .article-head { padding-bottom: 16px; margin-bottom: 18px; }
+  .article-head h1, .prose h1 { margin: 10px 0; font-size: clamp(24px, 6.6vw, 30px); }
+  .reading h2 { font-size: 21px; }
+  .chapter { padding: 16px 0; }
+  .chapter h2 { margin-top: 0; }
+  .chapter a { display: inline-block; margin-right: 8px; padding-block: 10px; }
+  .team-footer { font-size: 13px; }
+}
+@media (max-width: 360px) {
+  .brand small { display: none; }
+  .hero-copy { padding: 20px 16px; }
+  .hero-actions { gap: 12px; }
+  .team-footer .footer-inner { grid-template-columns: 1fr; }
+}

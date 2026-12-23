@@ -8,6 +8,7 @@ import { root, build, assetUrl, fileUrl, renderMarkdown, articleCard, readConten
 
 test('Password articles publish encrypted bodies, reject missing keys and restore public content when disabled', () => {
   const file = join(root, 'content/posts/qa-password-reading.md');
+  assert.ok(!existsSync(file), '测试文件已存在，拒绝覆盖');
   const salt = '00112233445566778899aabbccddeeff';
   const key = `v1:${salt}:${pbkdf2Sync('qa-password', Buffer.from(salt, 'hex'), 210000, 32, 'sha256').toString('hex')}`;
   const write = (enabled, readingKey = key) => writeFileSync(file, `---\ntitle: 密码阅读测试\ncategory: 比赛故事\nsummary: 公开摘要\npassword_protected: ${enabled}\nreading_key: '${readingKey}'\n---\n独有受限正文关键词\n`);
@@ -185,4 +186,21 @@ test('Rule cards use separate URLs and attachments reject executable/path traver
   assert.match(second, /team\/rules\/doc-two.html/);
   assert.equal(fileUrl('/downloads/IOF Control.pdf', '../'), '../downloads/IOF%20Control.pdf');
   for (const value of ['javascript:alert(1)', '../private.pdf', '//evil.test/file', '/uploads/%2e%2e/private']) assert.throws(() => fileUrl(value, '../'));
+});
+
+test('Missing media, protected attachments and reserved listing paths block publication', () => {
+  const guide = readFileSync(join(root, 'index.html'), 'utf8');
+  const check = () => build({ checkGuide: guide });
+  const cases = [
+    ['qa-missing.md', 'cover: uploads/missing-cover.jpg', '正文', /missing-cover\.jpg/],
+    ['qa-hidden.md', "password_protected: true\nreading_key: 'v1:" + '0'.repeat(32) + ':' + '1'.repeat(64) + "'",
+      '[附件](uploads/missing-document.pdf)', /missing-document\.pdf/],
+    ['index.md', '', '正文', /输出路径冲突/],
+  ];
+  for (const [name, fields, body, expected] of cases) {
+    const file = join(root, 'content/tutorials', name);
+    writeFileSync(file, '---\ntitle: 测试\nsummary: 简介\n' + fields + '\n---\n' + body, { flag: 'wx' });
+    try { assert.throws(check, expected); }
+    finally { unlinkSync(file); }
+  }
 });

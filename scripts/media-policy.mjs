@@ -52,3 +52,33 @@ export function referencedUploads(data) {
   walk(data);
   return [...new Set(result)];
 }
+
+export function checkUploadBatch(files, imagesOnly) {
+  for (const file of files) {
+    if (file.size > 25 * 1024 * 1024) throw new Error(file.name + ' 超过 25 MB，请压缩后上传。');
+    if (imagesOnly && mediaKind(file.name) !== 'image') throw new Error('这个字段只能选择图片。');
+  }
+}
+
+// Read the GitHub backend on demand. The Netlify bundle can predate recent edits.
+export async function findMediaUsage(api, path) {
+  const files = await api.listFiles('content', { depth: 2 });
+  if (!files.some(file => file.path === 'content/resources.yml')) throw new Error('资料清单不可用');
+  const aliases = JSON.parse(await api.readFile('config/media-aliases.json'));
+  const legacy = aliases.filter(item => item.newPath === path).map(item => item.oldPath);
+  const targets = [path, ...legacy];
+  const sources = [...files.filter(file => /\.(md|yml)$/.test(file.path)), { path: 'index.html' }];
+  const used = [];
+  for (let i = 0; i < sources.length; i += 4) {
+    const batch = await Promise.all(sources.slice(i, i + 4).map(async file => {
+      const text = await api.readFile(file.path, file.id);
+      if (typeof text !== 'string') throw new Error('内容读取不完整');
+      const decoded = text.replace(/(?:%[\da-f]{2})+/gi, value => {
+        try { return decodeURIComponent(value); } catch { return value; }
+      }).replaceAll('&amp;', '&').replace(/\\([()])/g, '$1');
+      return targets.some(target => decoded.includes(target)) ? file.path : null;
+    }));
+    used.push(...batch.filter(Boolean));
+  }
+  return { used, legacy };
+}

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { articleFolder, uploadPath, uniqueName, filterMedia, referencedUploads } from '../scripts/media-policy.mjs';
+import { checkUploadBatch, findMediaUsage, articleFolder, uploadPath, uniqueName, filterMedia, referencedUploads } from '../scripts/media-policy.mjs';
 import { patchSelectors, patchGithub, patchMediaTypes } from '../scripts/cms-compat.mjs';
 import { renderMarkdown } from '../scripts/build.mjs';
 
@@ -91,4 +91,33 @@ test('Paired PDF and Word attachments have exactly their two intended controls',
     assert.doesNotMatch(html, /attachment-download/);
     assert.match(html, /PDF预览<\/a>/);
   }
+});
+
+test('Media deletion check reads current articles, resources, guide and legacy URLs', async () => {
+  const path = 'uploads/resources/图 1.jpg';
+  const content = {
+    'content/resources.yml': 'file: /' + path,
+    'content/posts/test.md': '![](uploads/old.jpg)',
+    'content/rules/test.md': '![图](' + encodeURI(path) + ')',
+    'content/notices/test.md': '无关图片',
+  };
+  const api = {
+    listFiles: async () => Object.keys(content).map(path => ({ path })),
+    readFile: async file => file === 'config/media-aliases.json'
+      ? JSON.stringify([{ oldPath: 'uploads/old.jpg', newPath: path }])
+      : file === 'index.html' ? '<img src="' + encodeURI(path) + '">' : content[file],
+  };
+  assert.deepEqual(await findMediaUsage(api, path), {
+    used: ['content/resources.yml', 'content/posts/test.md', 'content/rules/test.md', 'index.html'],
+    legacy: ['uploads/old.jpg'],
+  });
+  assert.deepEqual((await findMediaUsage(api, 'uploads/unused.pdf')).used, []);
+  await assert.rejects(findMediaUsage({ ...api, listFiles: async () => [] }, path));
+  await assert.rejects(findMediaUsage({ ...api, readFile: async () => { throw new Error('offline'); } }, path));
+});
+
+test('Batch upload rejects a later invalid item before uploading the first file', () => {
+  const image = { name: 'a.jpg', size: 123 };
+  assert.throws(() => checkUploadBatch([image, { name: 'a.docx', size: 123 }], true), /只能选择图片/);
+  assert.throws(() => checkUploadBatch([image, { ...image, size: 26 * 1024 * 1024 }], false), /25 MB/);
 });

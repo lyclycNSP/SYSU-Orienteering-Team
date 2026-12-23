@@ -9,7 +9,7 @@ import { addAsset, removeAsset } from 'decap-cms-core/dist/esm/actions/media';
 import { addDraftEntryMediaFile, removeDraftEntryMediaFile, changeDraftField } from 'decap-cms-core/dist/esm/actions/entries';
 import { loadMedia, loadMediaDisplayURL, mediaPersisted, closeMediaLibrary, insertMedia } from 'decap-cms-core/dist/esm/actions/mediaLibrary';
 import { createAssetProxy } from 'decap-cms-core/dist/esm/valueObjects/AssetProxy';
-import { articleFolder, uniqueName, filterMedia, referencedUploads, mediaKind, uploadPath } from './media-policy.mjs';
+import { findMediaUsage, checkUploadBatch, articleFolder, uniqueName, filterMedia, referencedUploads, mediaKind, uploadPath } from './media-policy.mjs';
 import * as attachments from './attachments.mjs';
 import imageComponent from 'decap-cms-editor-component-image';
 import { mediaMimeType } from './media-types.mjs';
@@ -39,7 +39,8 @@ function MediaLibrary({ close }) {
   const [type, setType] = useState('all');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState('');
+  const busy = Boolean(operation);
   const [error, setError] = useState('');
   const [limit, setLimit] = useState(60);
   const [deleted, setDeleted] = useState([]);
@@ -62,8 +63,9 @@ function MediaLibrary({ close }) {
     const incoming = Array.from(event.target.files || []);
     event.target.value = '';
     if (!incoming.length) return;
-    setBusy(true); setError('');
+    setOperation('upload'); setError('');
     try {
+      checkUploadBatch(incoming, imagesOnly);
       const useArticle = hasArticle && scope !== 'shared';
       let destination = 'uploads/resources';
       if (useArticle) {
@@ -72,8 +74,6 @@ function MediaLibrary({ close }) {
         destination = articleFolder(collection, id);
       }
       for (const input of incoming) {
-        if (input.size > 25 * 1024 * 1024) throw new Error(`${input.name} 超过 25 MB，请压缩后上传。`);
-        if (imagesOnly && mediaKind(input.name) !== 'image') throw new Error('这个字段只能选择图片。');
         const file = new File([input], uniqueName(input.name, crypto.randomUUID().slice(0, 8)), { type: mediaMimeType(input.name) || input.type });
         const path = `${destination}/${file.name}`;
         const asset = createAssetProxy({ file, path });
@@ -93,7 +93,7 @@ function MediaLibrary({ close }) {
         setSelected(path);
       }
     } catch (failure) { setError(`上传未完成：${failure.message}`); }
-    finally { setBusy(false); }
+    finally { setOperation(''); }
   }
 
   function choose() {
@@ -104,11 +104,29 @@ function MediaLibrary({ close }) {
 
   async function deleteSelected() {
     if (!chosen || busy || !uploadPath(chosen.path)) return;
-    const warning = chosen.draft ? '将删除这个未发布附件。' : '将立即从仓库删除这个文件，已发布页面对它的引用会失效。';
-    if (!window.confirm(`${warning}\n${chosen.name}\n如只是移除正文中的图片，请取消并在正文中操作。确认删除？`)) return;
-    setBusy(true); setError('');
+    setOperation('delete'); setError('');
     try {
-      if (!chosen.draft) await currentBackend(store.getState().config).deleteMedia(store.getState().config, chosen.path);
+      const config = store.getState().config;
+      let warning = '将删除这个未发布附件。';
+      if (!chosen.draft) {
+        const backend = currentBackend(config);
+        let usage;
+        try {
+          usage = await findMediaUsage(backend.implementation.api, chosen.path);
+        } catch {
+          setError('暂时无法核对文章和资料引用，文件未删除。请稍后重试。');
+          return;
+        }
+        if (usage.used.length) {
+          setError('以下内容可能仍引用该文件，请先核对并更新引用：' + usage.used.join('、'));
+          return;
+        }
+        warning = '将立即从仓库删除这个文件。外部分享链接也会失效。';
+        if (usage.legacy.length) warning += '\n同时失效的历史地址：' + usage.legacy.join('、');
+      }
+      if (referencedUploads(data).includes(chosen.path)) warning += '\n当前编辑内容仍在引用此文件。';
+      if (!window.confirm(warning + '\n' + chosen.name + '\n确认删除？')) return;
+      if (!chosen.draft) await currentBackend(config).deleteMedia(config, chosen.path);
       store.dispatch(removeAsset(chosen.path));
       // Decap removes draft media by content hash. Preserve same-content files
       // at other paths when deleting one of several copies.
@@ -122,7 +140,7 @@ function MediaLibrary({ close }) {
       setSelected('');
       if (!chosen.draft) await store.dispatch(loadMedia());
     } catch (failure) { setError(`删除失败：${failure.message}`); }
-    finally { setBusy(false); }
+    finally { setOperation(''); }
   }
 
   return <dialog className="team-media" ref={dialog} aria-labelledby="media-title" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
@@ -131,7 +149,7 @@ function MediaLibrary({ close }) {
       <div role="group" aria-label="素材范围">{[['article', '当前文章'], ['shared', '公共素材'], ['all', '全部文件']].map(([value, label]) => <button key={value} type="button" aria-pressed={scope === value} disabled={busy || (value === 'article' && !hasArticle)} onClick={() => setScope(value)}>{label}</button>)}</div>
       <label>文件类型 <select aria-label="文件类型" value={type} onChange={event => setType(event.target.value)} disabled={imagesOnly}><option value="all">全部类型</option><option value="image">图片</option><option value="document">文档与其他附件</option></select></label>
       <input type="search" placeholder="搜索文件名或目录" aria-label="搜索文件名或目录" value={query} onChange={event => setQuery(event.target.value)} />
-      <label className={`media-upload ${busy ? 'disabled' : ''}`}>{busy ? '正在上传…' : '上传文件'}<input type="file" multiple accept={imagesOnly ? 'image/*' : undefined} disabled={busy} onChange={upload} /></label>
+      <label className={`media-upload ${busy ? 'disabled' : ''}`}>{operation === 'upload' ? '正在上传…' : '上传文件'}<input type="file" multiple accept={imagesOnly ? 'image/*' : undefined} disabled={busy} onChange={upload} /></label>
     </div>
     <p className="media-note">{hasArticle && scope !== 'shared' ? '新文件存入当前文章目录。' : '新文件存入公共素材目录。'} 上传文件名自动加短编号，避免覆盖同名文件。{entry && !entry.isEmpty() ? '草稿附件随文章发布。' : '此处上传会直接保存到仓库。'} 旧文件可在“全部文件”查找。</p>
     {error && <p role="alert" className="media-error">{error}</p>}
@@ -139,7 +157,7 @@ function MediaLibrary({ close }) {
     <div className="media-grid">{visible.slice(0, limit).map(file => <MediaTile key={file.path} file={file} selected={selected === file.path} state={state} onClick={() => setSelected(file.path)} />)}</div>
     {!visible.length && <p className="media-empty">{scope === 'article' ? '当前文章暂无符合条件的附件，可上传新文件或从其他范围选择。' : '暂无符合条件的文件。'}</p>}
     {visible.length > limit && <button type="button" onClick={() => setLimit(limit + 60)}>显示更多文件</button>}
-    <footer><span>{visible.length} 个文件{chosen ? ` · 已选：${chosen.name}` : ''}</span><div>{chosen && <MediaPreview file={chosen} state={state} />}<button type="button" className="media-delete" disabled={!chosen || busy} onClick={deleteSelected}>删除所选文件</button><button type="button" className="media-confirm" disabled={!chosen || !canInsert || busy} onClick={choose}>插入所选文件</button></div></footer>
+    <footer><span>{visible.length} 个文件{chosen ? ` · 已选：${chosen.name}` : ''}</span><div>{chosen && <MediaPreview file={chosen} state={state} />}<button type="button" className="media-delete" disabled={!chosen || busy} onClick={deleteSelected}>{operation === 'delete' ? '核对引用中…' : '删除所选文件'}</button><button type="button" className="media-confirm" disabled={!chosen || !canInsert || busy} onClick={choose}>插入所选文件</button></div></footer>
   </dialog>;
 }
 
@@ -148,9 +166,23 @@ function displayURL(file, state) {
   return /^(blob:|https?:)/.test(url) ? url : '';
 }
 function MediaTile({ file, state, selected, onClick }) {
-  useEffect(() => { store.dispatch(loadMediaDisplayURL(file)); }, [file.id, file.path]);
+  const tile = useRef();
+  useEffect(() => {
+    const load = () => store.dispatch(loadMediaDisplayURL(file));
+    if (selected) { load(); return; }
+    if (mediaKind(file.path) !== 'image') return;
+    if (!window.IntersectionObserver) { load(); return; }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        load();
+      }
+    }, { rootMargin: '160px' });
+    observer.observe(tile.current);
+    return () => observer.disconnect();
+  }, [file.id, file.path, selected]);
   const url = displayURL(file, state);
-  return <button className="media-tile" type="button" aria-pressed={selected} onClick={onClick} title={file.path}>
+  return <button ref={tile} className="media-tile" type="button" aria-pressed={selected} onClick={onClick} title={file.path}>
     <div className="media-thumb">{mediaKind(file.path) === 'image' && url ? <img src={url} alt="" loading="lazy" /> : <span>{file.name.split('.').pop().toUpperCase()}</span>}{file.draft && <b>草稿</b>}</div>
     <strong>{file.name}</strong><small>{file.path.replace(/\/[^/]+$/, '')}</small>
   </button>;
@@ -158,6 +190,7 @@ function MediaTile({ file, state, selected, onClick }) {
 function MediaPreview({ file, state }) {
   const url = displayURL(file, state);
   const viewable = attachments.isPDF(file.path) || mediaKind(file.path) === 'image';
+  if (!url && state.mediaLibrary.getIn(['displayURLs', file.id, 'err'])) return <span role="alert">预览读取失败，请刷新后重试。</span>;
   if (!url) return <span>预览地址加载中…</span>;
   return <>{viewable && <a href={url} target="_blank" rel="noopener noreferrer">新标签页预览 ↗</a>}<a href={url} download={file.name}>下载原文件 ↓</a></>;
 }
